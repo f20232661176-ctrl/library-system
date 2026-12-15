@@ -20,7 +20,8 @@ select l.loan_id, b.title, m.full_name as member, s.full_name as issued_by,
          when l.due_date < current_date then 'Overdue'
          else 'Active'
        end as status,
-       fn_fine(l.due_date, l.return_date) as fine
+       fn_fine(l.due_date, l.return_date) as fine,
+       l.member_id
 from loans l
 join books b   on b.book_id = l.book_id
 join members m on m.member_id = l.member_id
@@ -41,6 +42,35 @@ group by c.category_id, c.name
 order by books desc, c.name;
 
 -- ---------- FUNCTIONS called by the website (each call is one transaction) ----------
+create or replace function set_book_copy_count(p_book_id int, p_total_copies int)
+returns void
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_total int;
+  v_available int;
+  v_checked_out int;
+begin
+  if p_total_copies is null or p_total_copies < 1 then
+    raise exception 'Total copies must be at least one';
+  end if;
+  select total_copies, available_copies into v_total, v_available
+    from books where book_id = p_book_id for update;
+  if not found then
+    raise exception 'Book not found';
+  end if;
+  v_checked_out := v_total - v_available;
+  if p_total_copies < v_checked_out then
+    raise exception 'At least % copies are currently borrowed', v_checked_out;
+  end if;
+  update books
+     set total_copies = p_total_copies,
+         available_copies = p_total_copies - v_checked_out
+   where book_id = p_book_id;
+end;
+$$;
+
 create or replace function borrow_book(p_book_id int, p_member_id int, p_staff_id int)
 returns int
 language plpgsql
@@ -211,8 +241,8 @@ order by chain;
 revoke all on v_books, v_loans, v_stats, v_category_counts, r01_inner_join, r02_left_join, r03_right_join, r04_full_join, r05_self_join, r06_cross_join, r07_many_to_many, r08_multi_join, r09_anti_join, r10_group_having, r11_subquery, r12_cte, r13_recursive_cte from anon, authenticated;
 grant select on v_books, v_loans, v_stats, v_category_counts, r01_inner_join, r02_left_join, r03_right_join, r04_full_join, r05_self_join, r06_cross_join, r07_many_to_many, r08_multi_join, r09_anti_join, r10_group_having, r11_subquery, r12_cte, r13_recursive_cte to service_role;
 
-revoke execute on function borrow_book(int,int,int), return_book(int), fn_fine(date,date) from public, anon, authenticated;
-grant execute on function borrow_book(int,int,int), return_book(int), fn_fine(date,date) to service_role;
+revoke execute on function set_book_copy_count(int,int), borrow_book(int,int,int), return_book(int), fn_fine(date,date) from public, anon, authenticated;
+grant execute on function set_book_copy_count(int,int), borrow_book(int,int,int), return_book(int), fn_fine(date,date) to service_role;
 revoke execute on procedure pr_extend_due_date(int,int) from public, anon, authenticated;
 
 -- tell the Supabase API to notice the new views

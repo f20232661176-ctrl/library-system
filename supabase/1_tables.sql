@@ -1,7 +1,7 @@
 -- FILE 1 of 3: tables, constraints, indexes, function, procedure, triggers
 -- Run this first in Supabase > SQL Editor. Safe to run again (it rebuilds everything).
 
-drop table if exists loans, book_authors, books, authors, categories, members, staff cascade;
+drop table if exists loans, book_authors, books, authors, categories, member_accounts, members, staff cascade;
 
 -- ---------- TABLES ----------
 create table authors (
@@ -38,6 +38,12 @@ create table members (
   email     text not null unique,
   city      text not null,
   joined_on date not null default current_date
+);
+
+create table member_accounts (
+  member_id    int primary key references members(member_id) on delete cascade,
+  email        text not null unique,
+  password_hash text not null
 );
 
 create table staff (
@@ -141,9 +147,11 @@ alter table categories   enable row level security;
 alter table books        enable row level security;
 alter table book_authors enable row level security;
 alter table members      enable row level security;
+alter table member_accounts enable row level security;
 alter table staff        enable row level security;
 alter table loans        enable row level security;
 
-revoke all on authors, categories, books, book_authors, members, staff, loans from anon, authenticated;
+revoke all on authors, categories, books, book_authors, members, member_accounts, staff, loans from anon, authenticated;
 grant usage on schema public to service_role;
-grant select, insert, update, delete on authors, categories, books, book_authors, members, staff, loans to service_role;
+grant select, insert, update, delete on authors, categories, books, book_authors, members, member_accounts, staff, loans to service_role;
+grant usage, select on all sequences in schema public to service_role;

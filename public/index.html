@@ -11,30 +11,12 @@
 <body>
   <header>
     <a class="brand" href="#dashboard">Campus Library</a>
-    <nav>
-      <a href="#dashboard">Dashboard</a>
-      <a href="#books">Books</a>
-      <a href="#loans">Loans</a>
-      <a href="#lab">Join Lab</a>
-    </nav>
+    <nav id="nav"></nav>
   </header>
 
   <main id="view" aria-live="polite"></main>
 
-  <dialog id="borrow">
-    <form id="borrow-form">
-      <h2 id="borrow-title">Borrow book</h2>
-      <label>Member <select name="memberId" required></select></label>
-      <label>Issued by <select name="staffId" required></select></label>
-      <p class="muted">Due back in 14 days. Late fine is Rs 20 per day.</p>
-      <div class="actions">
-        <button type="button" class="plain" id="cancel">Cancel</button>
-        <button type="submit">Borrow book</button>
-      </div>
-    </form>
-  </dialog>
-
   <div id="toast" role="status"></div>
-  <script src="/app.js"></script>
+  <script type="module" src="/app.js"></script>
 </body>
 </html>

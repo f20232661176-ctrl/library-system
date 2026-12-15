@@ -4,7 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 let client;
 
 export function db() {
-const url = 'https://xzjxckxtyocdzysrhlly.supabase.co';
+  const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY;
   if (!url || !key) {
     throw new Error('Missing SUPABASE_URL or SUPABASE_SECRET_KEY in Vercel environment variables');
@@ -27,11 +27,17 @@ export function route(method, handler) {
       return res.status(405).json({ error: 'Method not allowed' });
     }
     try {
-      res.status(200).json(await handler(req));
+      res.status(200).json(await handler(req, res));
     } catch (err) {
       console.error(err);
+      if (err.status) {
+        return res.status(err.status).json({ error: err.message });
+      }
       if (err.code === '23505') {
-        return res.status(400).json({ error: 'This member already has this book' });
+        if (err.constraint === 'uq_one_open_loan') {
+          return res.status(400).json({ error: 'This member already has this book' });
+        }
+        return res.status(409).json({ error: 'That record already exists' });
       }
       if (err.code === '23503') {
         return res.status(400).json({ error: 'That book or staff member does not exist' });
