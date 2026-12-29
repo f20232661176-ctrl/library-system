@@ -1,11 +1,11 @@
-// The 13 queries shown in the Join Lab. Each id is also a view in supabase/3_views.sql
+// The 13 queries shown in the Join Lab. Each id is also a view in database/04_queries_views.sql
 export const reports = [
   {
     "id": "r01_inner_join",
     "kind": "INNER JOIN",
     "title": "Books with their category",
     "note": "Only rows that match on both sides. The book with no category is left out.",
-    "sql": "select b.title, c.name as category\nfrom books b\ninner join categories c on c.category_id = b.category_id\norder by c.name, b.title;"
+    "sql": "select b.title, c.name as category\nfrom books b\ninner join categories c on c.category_id = b.category_id\nwhere b.is_active\norder by c.name, b.title;"
   },
   {
     "id": "r02_left_join",
@@ -19,14 +19,14 @@ export const reports = [
     "kind": "RIGHT JOIN",
     "title": "Every author and their books",
     "note": "All authors stay (right side). An author with no book shows an empty title.",
-    "sql": "select b.title, a.name as author\nfrom books b\ninner join book_authors ba on ba.book_id = b.book_id\nright join authors a on a.author_id = ba.author_id\norder by b.title nulls first, a.name;"
+    "sql": "select b.title, a.name as author\nfrom books b\ninner join book_authors ba on ba.book_id = b.book_id and b.is_active\nright join authors a on a.author_id = ba.author_id\norder by b.title nulls first, a.name;"
   },
   {
     "id": "r04_full_join",
     "kind": "FULL OUTER JOIN",
     "title": "Books and categories, matched or not",
     "note": "Keeps unmatched rows from both sides: a book with no category and a category with no book.",
-    "sql": "select b.title, c.name as category\nfrom books b\nfull outer join categories c on c.category_id = b.category_id\norder by (b.book_id is not null and c.category_id is not null), category, b.title;"
+    "sql": "select b.title, c.name as category\nfrom (select * from books where is_active) b\nfull outer join categories c on c.category_id = b.category_id\norder by (b.book_id is not null and c.category_id is not null), category, b.title;"
   },
   {
     "id": "r05_self_join",
@@ -39,7 +39,7 @@ export const reports = [
     "id": "r06_cross_join",
     "kind": "CROSS JOIN",
     "title": "Every city paired with every category",
-    "note": "No ON condition: each row on the left meets each row on the right (3 cities x 7 categories = 21).",
+    "note": "No ON condition: each row on the left meets each row on the right.",
     "sql": "select cities.city, c.name as category\nfrom (select distinct city from members) as cities\ncross join categories c\norder by cities.city, c.name;"
   },
   {
@@ -47,7 +47,7 @@ export const reports = [
     "kind": "MANY TO MANY",
     "title": "Books with all their authors",
     "note": "Goes through the junction table book_authors, then joins the names into one line.",
-    "sql": "select b.title, string_agg(a.name, ', ' order by a.name) as authors\nfrom books b\njoin book_authors ba on ba.book_id = b.book_id\njoin authors a on a.author_id = ba.author_id\ngroup by b.book_id, b.title\norder by b.title;"
+    "sql": "select b.title, string_agg(a.name::text, ', ' order by a.name) as authors\nfrom books b\njoin book_authors ba on ba.book_id = b.book_id\njoin authors a on a.author_id = ba.author_id\nwhere b.is_active\ngroup by b.book_id, b.title\norder by b.title;"
   },
   {
     "id": "r08_multi_join",

@@ -102,6 +102,11 @@ pre { background: var(--ink); color: #e7ebfa; padding: 18px; border-radius: 12px
 .admin-book .actions { flex-shrink: 0; }
 .actions { display: flex; justify-content: flex-end; gap: 10px; }
 
+.issue-form { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; margin: 18px 0; }
+.issue-form label { display: grid; gap: 6px; flex: 1 1 220px; min-width: 0; font-weight: 600; }
+.issue-form select { width: 100%; }
+.archived-heading { margin-top: 30px; }
+
 #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 12px 20px; border-radius: 10px; max-width: 90vw; display: none; }
 #toast.show { display: block; }
 #toast.bad { background: var(--red); }

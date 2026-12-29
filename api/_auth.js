@@ -2,7 +2,7 @@ import { createHmac, randomBytes, scrypt as scryptCallback, timingSafeEqual } fr
 import { promisify } from 'node:util';
 
 const scrypt = promisify(scryptCallback);
-const cookieName = 'library_session';
+const cookieName = 'library_session_v2';
 const sessionLifetime = 60 * 60 * 24 * 7;
 
 function secret() {

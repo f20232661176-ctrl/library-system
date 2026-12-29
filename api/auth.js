@@ -29,10 +29,10 @@ export default route('POST', async (req, res) => {
     const email = requiredText(body.email, 'email', 254).toLowerCase();
     const password = String(body.password || '');
     if (password.length > 128) throw invalidCredentials();
-    const account = await run(db().from('member_accounts').select('member_id, password_hash').eq('email', email).maybeSingle());
+    const member = await run(db().from('members').select('member_id, full_name, email').eq('email', email).maybeSingle());
+    const account = member && await run(db().from('member_accounts').select('password_hash').eq('member_id', member.member_id).maybeSingle());
     if (!account || !(await checkPassword(password, account.password_hash))) throw invalidCredentials();
-    const member = await run(db().from('members').select('full_name, email').eq('member_id', account.member_id).single());
-    setSession(res, { role: 'member', memberId: account.member_id, name: member.full_name, email: member.email });
+    setSession(res, { role: 'member', memberId: member.member_id, name: member.full_name, email: member.email });
     return { session: { role: 'member', name: member.full_name, email: member.email } };
   }
 
@@ -47,26 +47,15 @@ export default route('POST', async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw Object.assign(new Error('Enter a valid email address'), { code: 'P0001' });
     }
-    const existing = await run(db().from('members').select('member_id').eq('email', email).maybeSingle());
-    if (existing) {
-      throw Object.assign(new Error('That email is already registered'), { status: 409 });
-    }
-    const member = await run(db().from('members').insert({ full_name: name, email, city }).select('member_id, full_name').single());
-    try {
-      await run(db().from('member_accounts').insert({
-        member_id: member.member_id,
-        email,
-        password_hash: await hashPassword(password),
-      }));
-    } catch (error) {
-      await run(db().from('members').delete().eq('member_id', member.member_id));
-      if (error.code === '23505') {
-        throw Object.assign(new Error('That email is already registered'), { status: 409 });
-      }
-      throw error;
-    }
-    setSession(res, { role: 'member', memberId: member.member_id, name: member.full_name, email });
-    return { session: { role: 'member', name: member.full_name, email } };
+    // the member row and the password are saved in one transaction
+    const memberId = await run(db().rpc('register_member', {
+      p_name: name,
+      p_email: email,
+      p_city: city,
+      p_password_hash: await hashPassword(password),
+    }));
+    setSession(res, { role: 'member', memberId, name, email });
+    return { session: { role: 'member', name, email } };
   }
 
   throw Object.assign(new Error('Choose a valid authentication action'), { code: 'P0001' });

@@ -7,11 +7,17 @@ const colors = {
 let library = { books: [] };
 let session = null;
 let visit = 0;
+let myBooks = new Set(); // ids of books the signed-in member has on loan
 let accountMode = 'member-login';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
+
+async function loadMyBooks() {
+  const loans = session?.role === 'member' ? await api('my-loans') : [];
+  myBooks = new Set(loans.filter((loan) => !loan.return_date).map((loan) => loan.book_id));
+}
 
 async function api(path, body) {
   const res = await fetch('/api/' + path, body && {
@@ -20,7 +26,11 @@ async function api(path, body) {
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({ error: 'The server did not answer. Check the Vercel logs.' }));
-  if (!res.ok) throw new Error(data.error);
+  if (!res.ok) {
+    // an expired sign-in: show the signed-out menu again
+    if (res.status === 401 && path !== 'auth') session = null;
+    throw new Error(data.error);
+  }
   return data;
 }
 
@@ -48,7 +58,7 @@ function updateNav(active) {
 
 const pages = {
   async dashboard() {
-    const { books } = await api('books');
+    const [{ books }] = await Promise.all([api('books'), loadMyBooks()]);
     library = { books };
     if (session?.role === 'admin') {
       const dashboard = await api('dashboard');
@@ -88,7 +98,7 @@ const pages = {
   },
 
   async books() {
-    const { books } = await api('books');
+    const [{ books }] = await Promise.all([api('books'), loadMyBooks()]);
     library = { books };
     const categories = [...new Set(books.map((book) => book.category))].sort();
     return () => {
@@ -144,7 +154,7 @@ const pages = {
             <label>Title<input name="title" required maxlength="120"></label>
             <label>Author(s)<input name="authors" list="author-options" required placeholder="Separate multiple names with commas"></label>
             <datalist id="author-options">${options.authors.map((name) => `<option value="${esc(name)}">`).join('')}</datalist>
-            <label>Category<input name="category" list="category-options" required maxlength="120"></label>
+            <label>Category (optional)<input name="category" list="category-options" maxlength="120"></label>
             <datalist id="category-options">${options.categories.map((name) => `<option value="${esc(name)}">`).join('')}</datalist>
             <div class="form-row">
               <label>Published year<input name="publishedYear" type="number" min="1400" max="2100" required></label>
@@ -159,6 +169,13 @@ const pages = {
                 <div class="actions"><button class="plain" data-edit-book="${book.book_id}">Edit</button><button class="danger" data-delete-book="${book.book_id}">Delete</button></div>
               </article>`).join('') || '<p class="muted">No books in the catalog.</p>'}
             </div>
+            ${options.archived.length ? `<h2 class="archived-heading">Archived books</h2>
+            <div class="admin-book-list">${options.archived.map((book) => `
+              <article class="admin-book">
+                <div><h3>${esc(book.title)}</h3><p>${esc(book.published_year)} · hidden from the catalog, loan history kept</p></div>
+                <div class="actions"><button class="plain" data-restore-book="${book.book_id}">Restore</button></div>
+              </article>`).join('')}
+            </div>` : ''}
           </section>
         </section>`;
       const form = document.getElementById('book-form');
@@ -169,10 +186,17 @@ const pages = {
 
   async loans() {
     if (session?.role !== 'admin') throw new Error('Administrator access required');
-    const loans = await api('loans');
+    const [loans, { books }, options] = await Promise.all([api('loans'), api('books'), api('manage-books')]);
+    const choice = (value, label) => `<option value="${value}">${esc(label)}</option>`;
     return () => {
       view.innerHTML = `<div class="eyebrow">ADMINISTRATION</div><h1>All loans</h1>
-        <p class="muted">Record physical returns. The system calculates late fines automatically.</p>
+        <p class="muted">Issue books at the desk and record returns. Late fines are calculated automatically.</p>
+        <form id="issue-form" class="panel issue-form">
+          <label>Member<select name="memberId" required><option value="">Choose a member</option>${options.members.map((m) => choice(m.member_id, `${m.full_name} (${m.email})`)).join('')}</select></label>
+          <label>Book<select name="bookId" required><option value="">Choose a book</option>${books.filter((b) => b.available_copies).map((b) => choice(b.book_id, b.title)).join('')}</select></label>
+          <label>Issued by<select name="staffId" required>${options.staff.map((s) => choice(s.staff_id, s.full_name)).join('')}</select></label>
+          <button type="submit">Issue book</button>
+        </form>
         <div class="table"><table><thead><tr><th>Book</th><th>Member</th><th>Issued by</th><th>Borrowed</th><th>Due</th><th>Returned</th><th>Status</th><th>Fine (Rs)</th><th></th></tr></thead>
           <tbody>${loans.map((loan) => `<tr>
             <td>${esc(loan.title)}</td><td>${esc(loan.member)}</td><td>${esc(loan.issued_by)}</td>
@@ -180,6 +204,7 @@ const pages = {
             <td><span class="stamp ${esc(loan.status)}">${esc(loan.status)}</span></td><td>${esc(loan.fine)}</td>
             <td>${loan.return_date ? '' : `<button data-return="${loan.loan_id}">Return</button>`}</td></tr>`).join('')}
           </tbody></table></div>`;
+      document.getElementById('issue-form').onsubmit = issueBookForm;
     };
   },
 
@@ -211,7 +236,9 @@ const pages = {
 
 function bookCard(book) {
   const borrow = session?.role === 'member'
-    ? `<button data-borrow-book="${book.book_id}" ${book.available_copies ? '' : 'disabled'}>${book.available_copies ? 'Borrow' : 'Unavailable'}</button>`
+    ? myBooks.has(book.book_id)
+      ? `<a class="small-link" href="#myloans">Borrowed by you</a>`
+      : `<button data-borrow-book="${book.book_id}" ${book.available_copies ? '' : 'disabled'}>${book.available_copies ? 'Borrow' : 'Unavailable'}</button>`
     : session?.role === 'admin'
       ? `<a class="small-link" href="#admin">Manage</a>`
       : `<a class="small-link" href="#account">Sign in to borrow</a>`;
@@ -289,6 +316,22 @@ async function saveBookForm(event) {
   }
 }
 
+async function issueBookForm(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('[type=submit]');
+  button.disabled = true;
+  const data = Object.fromEntries(new FormData(form));
+  try {
+    await api('borrow', { memberId: Number(data.memberId), bookId: Number(data.bookId), staffId: Number(data.staffId) });
+    toast('Book issued. It is due back in 14 days.');
+    render();
+  } catch (error) {
+    toast(error.message, true);
+    button.disabled = false;
+  }
+}
+
 function resetBookForm() {
   const form = document.getElementById('book-form');
   form.reset();
@@ -306,6 +349,7 @@ async function render() {
     const draw = await pages[name]();
     if (mine === visit) draw();
   } catch (error) {
+    updateNav(name);
     if (mine === visit) view.innerHTML = `<h1>Could not load</h1><p>${esc(error.message)}</p>${!session ? '<a href="#account">Go to account</a>' : ''}`;
   }
 }
@@ -350,22 +394,34 @@ view.addEventListener('click', async (event) => {
     form.elements.bookId.value = book.book_id;
     form.elements.title.value = book.title;
     form.elements.authors.value = book.authors;
-    form.elements.category.value = book.category;
+    form.elements.category.value = book.category === 'Uncategorised' ? '' : book.category;
     form.elements.publishedYear.value = book.published_year;
     form.elements.totalCopies.value = book.total_copies;
     document.getElementById('book-form-title').textContent = 'Edit book';
     form.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   if (deleteButton) {
-    if (!confirm('Delete this book from the catalog? Books with loan history cannot be deleted.')) return;
+    if (!confirm('Delete this book from the catalog? It is archived, so its loan history is kept and you can restore it.')) return;
     deleteButton.disabled = true;
     try {
       await api('manage-book', { action: 'delete', bookId: Number(deleteButton.dataset.deleteBook) });
-      toast('Book deleted');
+      toast('Book removed from the catalog');
       render();
     } catch (error) {
       toast(error.message, true);
       deleteButton.disabled = false;
+    }
+  }
+  const restoreButton = target.closest('[data-restore-book]');
+  if (restoreButton) {
+    restoreButton.disabled = true;
+    try {
+      await api('manage-book', { action: 'restore', bookId: Number(restoreButton.dataset.restoreBook) });
+      toast('Book restored');
+      render();
+    } catch (error) {
+      toast(error.message, true);
+      restoreButton.disabled = false;
     }
   }
   if (target.closest('#signout')) {
